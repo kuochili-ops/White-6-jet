@@ -1,3 +1,7 @@
+
+index.html
+
+100%
 <!DOCTYPE html>
 <html lang="zh-Hant">
 <head>
@@ -1046,7 +1050,26 @@
     var scene = new THREE.Scene();
     scene.fog = new THREE.FogExp2(0xc7e0f7, 0.00024);
 
-    var camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.6, 7500);
+    var maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy ? renderer.capabilities.getMaxAnisotropy() : 1, 8);
+    var isWebGL2 = !!(renderer.capabilities && renderer.capabilities.isWebGL2);
+    function isPow2(v) { return v > 0 && (v & (v - 1)) === 0; }
+    function configureGroundTex(t) {
+      t.encoding = THREE.sRGBEncoding;
+      var img = t.image;
+      if (isWebGL2 || (img && isPow2(img.width) && isPow2(img.height))) {
+        t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+      } else {
+        t.generateMipmaps = false;
+        t.minFilter = THREE.LinearFilter;
+      }
+      t.magFilter = THREE.LinearFilter;
+      t.anisotropy = maxAniso;
+      t.needsUpdate = true;
+      return t;
+    }
+
+    var camera = new THREE.PerspectiveCamera(46, window.innerWidth / window.innerHeight, 0.6, 11000);
 
     // ---------------- Procedural Canvas Textures ----------------
     function makeEnvTexture(topHex, midHex, horHex, gndHex) {
@@ -1089,24 +1112,50 @@
       var c = document.createElement('canvas');
       c.width = 512; c.height = 512;
       var g = c.getContext('2d');
-      g.fillStyle = '#4e7c44';
+      g.fillStyle = '#4f7d45';
       g.fillRect(0, 0, 512, 512);
-      // Mowed airport lawn striping
-      for (var i = 0; i < 16; i++) {
-        g.fillStyle = (i % 2 === 0) ? 'rgba(130,176,88,0.16)' : 'rgba(34,62,28,0.14)';
-        g.fillRect(i * 32, 0, 32, 512);
+      // Soft gradient-blended mowed lawn bands to avoid high-altitude moire shimmering
+      var bandCount = 4;
+      var bandW = 512 / bandCount;
+      for (var i = 0; i < bandCount; i++) {
+        var x0 = i * bandW;
+        var bg = g.createLinearGradient(x0, 0, x0 + bandW, 0);
+        bg.addColorStop(0.00, 'rgba(36,64,30,0.055)');
+        bg.addColorStop(0.25, 'rgba(126,170,86,0.065)');
+        bg.addColorStop(0.50, 'rgba(126,170,86,0.075)');
+        bg.addColorStop(0.75, 'rgba(36,64,30,0.055)');
+        bg.addColorStop(1.00, 'rgba(36,64,30,0.055)');
+        g.fillStyle = bg;
+        g.fillRect(x0, 0, bandW, 512);
       }
-      for (var k = 0; k < 5500; k++) {
+      // Subtle tile-wrapped radial tonal patches for organic turf variation
+      for (var p = 0; p < 18; p++) {
+        var px = (p * 173 + 41) % 512;
+        var py = (p * 277 + 89) % 512;
+        var pr = 46 + (p % 4) * 18;
+        var pCol = (p % 2 === 0) ? 'rgba(116,158,78,0.055)' : 'rgba(38,68,32,0.05)';
+        for (var ox = -512; ox <= 512; ox += 512) {
+          for (var oy = -512; oy <= 512; oy += 512) {
+            var cx = px + ox, cy = py + oy;
+            if (cx + pr < 0 || cx - pr > 512 || cy + pr < 0 || cy - pr > 512) continue;
+            var rg = g.createRadialGradient(cx, cy, 4, cx, cy, pr);
+            rg.addColorStop(0, pCol);
+            rg.addColorStop(1, 'rgba(79,125,69,0)');
+            g.fillStyle = rg;
+            g.fillRect(cx - pr, cy - pr, pr * 2, pr * 2);
+          }
+        }
+      }
+      for (var k = 0; k < 2400; k++) {
         var x = (k * 97) % 512;
         var y = (k * 233 + ((k >> 4) * 19)) % 512;
-        g.fillStyle = (k % 3 === 0) ? 'rgba(162,198,108,0.12)' : 'rgba(38,66,30,0.12)';
-        g.fillRect(x, y, 3, 3);
+        g.fillStyle = (k % 3 === 0) ? 'rgba(154,190,104,0.045)' : 'rgba(38,66,30,0.045)';
+        g.fillRect(x, y, 4, 4);
       }
       var t = new THREE.CanvasTexture(c);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
-      t.repeat.set(68, 68);
-      t.encoding = THREE.sRGBEncoding;
-      return t;
+      t.repeat.set(62, 62);
+      return configureGroundTex(t);
     }
 
     function makeAsphaltTex(baseColor, repX, repY) {
@@ -1119,14 +1168,13 @@
         var x = (i * 73) % 256;
         var y = (i * 151 + (i >> 3) * 11) % 256;
         var v = 42 + (i % 34);
-        g.fillStyle = 'rgba(' + v + ',' + (v + 2) + ',' + (v + 5) + ',0.28)';
-        g.fillRect(x, y, 2, 2);
+        g.fillStyle = 'rgba(' + v + ',' + (v + 2) + ',' + (v + 5) + ',0.14)';
+        g.fillRect(x, y, 3, 3);
       }
       var t = new THREE.CanvasTexture(c);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(repX, repY);
-      t.encoding = THREE.sRGBEncoding;
-      return t;
+      return configureGroundTex(t);
     }
 
     function makeConcreteTex() {
@@ -1142,21 +1190,20 @@
           g.fillRect(col * 64 + 1, r * 64 + 1, 62, 62);
         }
       }
-      g.strokeStyle = 'rgba(72, 80, 92, 0.36)';
+      g.strokeStyle = 'rgba(72, 80, 92, 0.24)';
       g.lineWidth = 2;
       for (var i = 0; i <= 8; i++) {
         g.beginPath(); g.moveTo(i * 64, 0); g.lineTo(i * 64, 512); g.stroke();
         g.beginPath(); g.moveTo(0, i * 64); g.lineTo(512, i * 64); g.stroke();
       }
-      for (var k = 0; k < 2800; k++) {
-        g.fillStyle = (k % 2) ? 'rgba(255,255,255,0.08)' : 'rgba(50,58,68,0.08)';
-        g.fillRect((k * 109) % 512, (k * 197) % 512, 2, 2);
+      for (var k = 0; k < 2000; k++) {
+        g.fillStyle = (k % 2) ? 'rgba(255,255,255,0.045)' : 'rgba(50,58,68,0.045)';
+        g.fillRect((k * 109) % 512, (k * 197) % 512, 3, 3);
       }
       var t = new THREE.CanvasTexture(c);
       t.wrapS = t.wrapT = THREE.RepeatWrapping;
       t.repeat.set(16, 7);
-      t.encoding = THREE.sRGBEncoding;
-      return t;
+      return configureGroundTex(t);
     }
 
     function makeRunwayNumberTex(txt) {
@@ -1172,9 +1219,7 @@
       g.scale(0.82, 1.15);
       g.fillText(txt, 156, 114);
       g.restore();
-      var t = new THREE.CanvasTexture(c);
-      t.encoding = THREE.sRGBEncoding;
-      return t;
+      return configureGroundTex(new THREE.CanvasTexture(c));
     }
 
     function makeTextBoardTex(text, bg, fg, subText) {
@@ -1196,9 +1241,7 @@
         g.fillStyle = '#bae6fd';
         g.fillText(subText, 512, 142);
       }
-      var t = new THREE.CanvasTexture(c);
-      t.encoding = THREE.sRGBEncoding;
-      return t;
+      return configureGroundTex(new THREE.CanvasTexture(c));
     }
 
     function makeGlassFacadeTex(nightBoost) {
@@ -1288,9 +1331,10 @@
       glowInt:  { value: 0.48 }
     };
     var skyDome = new THREE.Mesh(
-      new THREE.SphereGeometry(5800, 36, 22),
+      new THREE.SphereGeometry(8500, 36, 22),
       new THREE.ShaderMaterial({
         side: THREE.BackSide,
+        depthTest: false,
         depthWrite: false,
         fog: false,
         uniforms: skyUniforms,
@@ -1317,22 +1361,27 @@
         ].join('\n')
       })
     );
+    skyDome.renderOrder = -100;
+    skyDome.frustumCulled = false;
     scene.add(skyDome);
 
-    // Delicate starfield for night preset
+    // Delicate starfield for night preset (tracks camera above horizon)
     var starGeo = new THREE.BufferGeometry();
     var starPos = new Float32Array(700 * 3);
     for (var si = 0; si < 700; si++) {
       var th = ((si * 137.508) % 360) * Math.PI / 180;
       var ph = Math.acos(0.12 + ((si * 0.6180339) % 1) * 0.87);
-      var rr = 5100;
+      var rr = 7200;
       starPos[si * 3]     = rr * Math.sin(ph) * Math.cos(th);
       starPos[si * 3 + 1] = rr * Math.cos(ph);
       starPos[si * 3 + 2] = rr * Math.sin(ph) * Math.sin(th);
     }
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
-    var starMat = new THREE.PointsMaterial({ color: 0xeef6ff, size: 14, transparent: true, opacity: 0.0, fog: false, depthWrite: false });
-    scene.add(new THREE.Points(starGeo, starMat));
+    var starMat = new THREE.PointsMaterial({ color: 0xeef6ff, size: 18, transparent: true, opacity: 0.0, fog: false, depthWrite: false });
+    var starField = new THREE.Points(starGeo, starMat);
+    starField.renderOrder = -90;
+    starField.frustumCulled = false;
+    scene.add(starField);
 
     // ---------------- Lighting ----------------
     var hemiLight = new THREE.HemisphereLight(0xbfe2ff, 0x5d7a55, 0.82);
@@ -1344,13 +1393,19 @@
     var shRes = window.innerWidth >= 900 ? 2048 : 1024;
     sunLight.shadow.mapSize.set(shRes, shRes);
     sunLight.shadow.camera.near = 20;
-    sunLight.shadow.camera.far = 1100;
+    sunLight.shadow.camera.far = 1600;
     var shB = 135;
     sunLight.shadow.camera.left = -shB;
     sunLight.shadow.camera.right = shB;
     sunLight.shadow.camera.top = shB;
     sunLight.shadow.camera.bottom = -shB;
-    sunLight.shadow.bias = -0.00045;
+    sunLight.shadow.bias = -0.0005;
+    sunLight.shadow.normalBias = 0.08;
+    var shTexelWorld = (shB * 2) / shRes;
+    var shFwd = new THREE.Vector3();
+    var shRight = new THREE.Vector3();
+    var shUp = new THREE.Vector3();
+    var shWorldUp = new THREE.Vector3(0, 1, 0);
     scene.add(sunLight);
     scene.add(sunLight.target);
 
@@ -1364,31 +1419,48 @@
     scene.add(gateSpot);
 
     // ---------------- Ground, Coastal Bay & Layered Scenic Mountains ----------------
+    // Draw all flat terrain & airfield sheets strictly back-to-front in the opaque pass
+    // (depthTest/depthWrite disabled) so distant coplanar layers can never Z-fight on any GPU.
+    function addGroundLayer(mesh, order) {
+      mesh.renderOrder = order;
+      mesh.frustumCulled = (order > -25);
+      var mat = mesh.material;
+      if (mat) {
+        mat.depthTest = false;
+        mat.depthWrite = false;
+        mat.transparent = false;
+        mat.polygonOffset = false;
+      }
+      scene.add(mesh);
+      return mesh;
+    }
+
     var ground = new THREE.Mesh(
-      new THREE.PlaneGeometry(11000, 11000),
-      new THREE.MeshStandardMaterial({ map: makeGrassTex(), roughness: 0.96, metalness: 0.0 })
+      new THREE.PlaneGeometry(18000, 18000, 8, 8),
+      new THREE.MeshStandardMaterial({ map: makeGrassTex(), roughness: 0.97, metalness: 0.0 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.position.y = -0.22;
     ground.receiveShadow = true;
-    scene.add(ground);
+    addGroundLayer(ground, -30);
 
-    // Shimmering coastal bay off to the east/south-east for soaring aerial shots
-    var waterMat = new THREE.MeshStandardMaterial({
-      color: 0x2b7cb3, roughness: 0.24, metalness: 0.35
-    });
-    var bay = new THREE.Mesh(new THREE.CircleGeometry(2100, 48), waterMat);
-    bay.rotation.x = -Math.PI / 2;
-    bay.position.set(2450, -0.14, 780);
-    scene.add(bay);
-    // Warm coastal sandy rim
+    // Warm coastal sandy rim beneath bay water
     var shore = new THREE.Mesh(
-      new THREE.RingGeometry(2075, 2155, 48),
-      new THREE.MeshStandardMaterial({ color: 0xc9b996, roughness: 0.95 })
+      new THREE.RingGeometry(2075, 2155, 64),
+      new THREE.MeshStandardMaterial({ color: 0xc9b996, roughness: 0.95, metalness: 0.0 })
     );
     shore.rotation.x = -Math.PI / 2;
     shore.position.set(2450, -0.17, 780);
-    scene.add(shore);
+    addGroundLayer(shore, -28);
+
+    // Calm coastal bay off to the east/south-east for soaring aerial shots
+    var waterMat = new THREE.MeshStandardMaterial({
+      color: 0x2b7cb3, roughness: 0.38, metalness: 0.20
+    });
+    var bay = new THREE.Mesh(new THREE.CircleGeometry(2100, 64), waterMat);
+    bay.rotation.x = -Math.PI / 2;
+    bay.position.set(2450, -0.14, 780);
+    addGroundLayer(bay, -26);
 
     // Distant lush rolling mountain ring (360-degree scenic basin backdrop)
     var mtnMats = [
@@ -1403,7 +1475,7 @@
       var rad = 360 + ((mi * 137) % 340);
       var hgt = (bayGap > 0.65) ? (95 + (mi % 3) * 35) : (240 + ((mi * 193) % 410));
       var cone = new THREE.Mesh(new THREE.ConeGeometry(rad, hgt, 7), mtnMats[mi % 2]);
-      cone.position.set(Math.cos(ang) * dist, hgt * 0.42 - 12, Math.sin(ang) * dist);
+      cone.position.set(Math.cos(ang) * dist, hgt * 0.5, Math.sin(ang) * dist);
       cone.rotation.y = mi * 0.9;
       cone.scale.set(1.35, 1.0, 0.92);
       scene.add(cone);
@@ -1465,86 +1537,88 @@
     }
 
     // ---------------- Runway 09/27, Parallel Taxiway A, Connectors & Apron ----------------
-    var matRunway = new THREE.MeshStandardMaterial({ map: makeAsphaltTex('#31363f', 44, 2), roughness: 0.86, metalness: 0.05 });
-    var matShoulder = new THREE.MeshStandardMaterial({ color: 0x454c56, roughness: 0.94 });
-    var matTaxi = new THREE.MeshStandardMaterial({ map: makeAsphaltTex('#3f4650', 19, 1), roughness: 0.88, metalness: 0.04 });
-    var matTaxiRibbon = new THREE.MeshStandardMaterial({ map: makeAsphaltTex('#3f4650', 1, 1), roughness: 0.88, metalness: 0.04 });
-    var matWhitePaint = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.72, polygonOffset: true, polygonOffsetFactor: -1 });
-    var matYellowPaint = new THREE.MeshStandardMaterial({ color: 0xf5b700, roughness: 0.65, polygonOffset: true, polygonOffsetFactor: -2 });
-    var matRedPaint = new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -1 });
+    var matRunway = new THREE.MeshStandardMaterial({ map: makeAsphaltTex('#31363f', 44, 2), roughness: 0.88, metalness: 0.04, depthTest: false, depthWrite: false });
+    var matShoulder = new THREE.MeshStandardMaterial({ color: 0x454c56, roughness: 0.94, depthTest: false, depthWrite: false });
+    var matTaxi = new THREE.MeshStandardMaterial({ map: makeAsphaltTex('#3f4650', 19, 1), roughness: 0.89, metalness: 0.03, depthTest: false, depthWrite: false });
+    var matTaxiRibbon = new THREE.MeshStandardMaterial({ map: makeAsphaltTex('#3f4650', 1, 1), roughness: 0.89, metalness: 0.03, depthTest: false, depthWrite: false });
+    var matWhitePaint = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.74, depthTest: false, depthWrite: false });
+    var matYellowPaint = new THREE.MeshStandardMaterial({ color: 0xf5b700, roughness: 0.68, depthTest: false, depthWrite: false });
+    var matRedPaint = new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.72, depthTest: false, depthWrite: false });
+    var matPushDash = new THREE.MeshStandardMaterial({ color: 0xe6d98a, roughness: 0.78, metalness: 0.0, depthTest: false, depthWrite: false });
 
     // Runway shoulder & paved strip (x: -480 to +880 => length 1360 m, width 48 m)
     var rwyShoulder = new THREE.Mesh(new THREE.PlaneGeometry(1380, 62), matShoulder);
     rwyShoulder.rotation.x = -Math.PI / 2; rwyShoulder.position.set(200, -0.10, 0); rwyShoulder.receiveShadow = true;
-    scene.add(rwyShoulder);
+    addGroundLayer(rwyShoulder, -21);
 
     var rwy = new THREE.Mesh(new THREE.PlaneGeometry(1340, 48), matRunway);
     rwy.rotation.x = -Math.PI / 2; rwy.position.set(200, -0.05, 0); rwy.receiveShadow = true;
-    scene.add(rwy);
+    addGroundLayer(rwy, -17);
 
-    // Subtle rubber tire touchdown skid zones near 09 and 27 aiming zones
-    var matSkid = new THREE.MeshBasicMaterial({ color: 0x171a20, transparent: true, opacity: 0.34, depthWrite: false });
+    // Subtle rubber tire touchdown skid zones near 09 and 27 aiming zones (opaque for strict renderOrder)
+    var matSkid = new THREE.MeshStandardMaterial({ color: 0x242931, roughness: 0.94, metalness: 0.02, depthTest: false, depthWrite: false });
     [-125, -310, 690].forEach(function(sx) {
       for (var s = -4; s <= 4; s++) {
         if (s === 0) continue;
         var sk = new THREE.Mesh(new THREE.PlaneGeometry(165 + Math.abs(s) * 14, 1.3), matSkid);
         sk.rotation.x = -Math.PI / 2;
         sk.position.set(sx + (s % 2) * 18, -0.03, s * 2.15);
-        scene.add(sk);
+        sk.receiveShadow = true;
+        addGroundLayer(sk, -16);
       }
     });
 
     // Runway continuous white edge lines
     [-22.2, 22.2].forEach(function(ez) {
       var el = new THREE.Mesh(new THREE.PlaneGeometry(1320, 0.9), matWhitePaint);
-      el.rotation.x = -Math.PI / 2; el.position.set(200, -0.025, ez);
-      scene.add(el);
+      el.rotation.x = -Math.PI / 2; el.position.set(200, -0.025, ez); el.receiveShadow = true;
+      addGroundLayer(el, -13);
     });
     // Piano-key threshold markings at 09 (x=-450) and 27 (x=+850)
     [-448, 848].forEach(function(tx) {
       for (var k = -5; k <= 5; k++) {
         if (k === 0) continue;
         var bar = new THREE.Mesh(new THREE.PlaneGeometry(28, 1.85), matWhitePaint);
-        bar.rotation.x = -Math.PI / 2; bar.position.set(tx, -0.02, k * 3.5);
-        scene.add(bar);
+        bar.rotation.x = -Math.PI / 2; bar.position.set(tx, -0.02, k * 3.5); bar.receiveShadow = true;
+        addGroundLayer(bar, -13);
       }
     });
-    // Painted runway numbers 09 & 27
-    var num09 = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ map: makeRunwayNumberTex('09'), transparent: true, depthWrite: false }));
+    // Painted runway numbers 09 & 27 (alpha-tested opaque so they stay strictly below the aircraft)
+    var num09 = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ map: makeRunwayNumberTex('09'), transparent: false, alphaTest: 0.35, depthTest: false, depthWrite: false }));
     num09.rotation.x = -Math.PI / 2; num09.rotation.z = -Math.PI / 2; num09.position.set(-402, -0.015, 0);
-    scene.add(num09);
-    var num27 = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ map: makeRunwayNumberTex('27'), transparent: true, depthWrite: false }));
+    addGroundLayer(num09, -12);
+    var num27 = new THREE.Mesh(new THREE.PlaneGeometry(24, 24), new THREE.MeshBasicMaterial({ map: makeRunwayNumberTex('27'), transparent: false, alphaTest: 0.35, depthTest: false, depthWrite: false }));
     num27.rotation.x = -Math.PI / 2; num27.rotation.z = Math.PI / 2; num27.position.set(802, -0.015, 0);
-    scene.add(num27);
+    addGroundLayer(num27, -12);
     // Aiming point wide white blocks
     [-325, 725].forEach(function(ax) {
       [-9.2, 9.2].forEach(function(az) {
         var ab = new THREE.Mesh(new THREE.PlaneGeometry(40, 5.2), matWhitePaint);
-        ab.rotation.x = -Math.PI / 2; ab.position.set(ax, -0.02, az);
-        scene.add(ab);
+        ab.rotation.x = -Math.PI / 2; ab.position.set(ax, -0.02, az); ab.receiveShadow = true;
+        addGroundLayer(ab, -13);
       });
     });
     // Dashed centerline along Runway 09/27
     for (var cx = -362; cx <= 760; cx += 48) {
       var dash = new THREE.Mesh(new THREE.PlaneGeometry(26, 0.95), matWhitePaint);
-      dash.rotation.x = -Math.PI / 2; dash.position.set(cx, -0.02, 0);
-      scene.add(dash);
+      dash.rotation.x = -Math.PI / 2; dash.position.set(cx, -0.02, 0); dash.receiveShadow = true;
+      addGroundLayer(dash, -13);
     }
 
     // Parallel Taxiway A (z = -125, spanning cleanly tangent-to-tangent x: -293 to +210 with shoulders)
     var twAShoulder = new THREE.Mesh(new THREE.PlaneGeometry(504, 32), matShoulder);
     twAShoulder.rotation.x = -Math.PI / 2; twAShoulder.position.set(-41.5, -0.135, -125); twAShoulder.receiveShadow = true;
-    scene.add(twAShoulder);
+    addGroundLayer(twAShoulder, -23);
     var twA = new THREE.Mesh(new THREE.PlaneGeometry(504, 26), matTaxi);
     twA.rotation.x = -Math.PI / 2; twA.position.set(-41.5, -0.082, -125); twA.receiveShadow = true;
-    scene.add(twA);
+    addGroundLayer(twA, -19);
     var twAYel = new THREE.Mesh(new THREE.PlaneGeometry(504, 0.50), matYellowPaint);
-    twAYel.rotation.x = -Math.PI / 2; twAYel.position.set(-41.5, -0.012, -125);
-    scene.add(twAYel);
+    twAYel.rotation.x = -Math.PI / 2; twAYel.position.set(-41.5, -0.012, -125); twAYel.receiveShadow = true;
+    addGroundLayer(twAYel, -11);
     function addEdgeSegX(x0, x1, z) {
       var seg = new THREE.Mesh(new THREE.PlaneGeometry(x1 - x0, 0.36), matYellowPaint);
-      seg.rotation.x = -Math.PI / 2; seg.position.set((x0 + x1) * 0.5, -0.022, z);
-      scene.add(seg);
+      seg.rotation.x = -Math.PI / 2; seg.position.set((x0 + x1) * 0.5, -0.022, z); seg.receiveShadow = true;
+      addGroundLayer(seg, -13);
     }
     // South edge line along Taxiway A (open across Connector A2 mouth -82..-58; A1 & A3 handle their own curved edges)
     addEdgeSegX(-293, -82, -113.2);
@@ -1559,82 +1633,87 @@
     var keepOutsideRwyEdge = function(px, pz) { return pz <= -22.2; };
     [connA1Path, connA3Path].forEach(function(cPath) {
       var sh = new THREE.Mesh(makeRibbonGeo(cPath, 32, -0.128, 0, null, 26), matShoulder);
-      sh.receiveShadow = true; scene.add(sh);
+      sh.receiveShadow = true; addGroundLayer(sh, -22);
       var surf = new THREE.Mesh(makeRibbonGeo(cPath, 26, -0.075, 0, null, 26), matTaxiRibbon);
-      surf.receiveShadow = true; scene.add(surf);
-      scene.add(new THREE.Mesh(makeRibbonGeo(cPath, 0.36, -0.022, -11.8, keepOutsideRwyEdge, 26), matYellowPaint));
-      scene.add(new THREE.Mesh(makeRibbonGeo(cPath, 0.36, -0.022,  11.8, keepOutsideRwyEdge, 26), matYellowPaint));
-      scene.add(new THREE.Mesh(makeRibbonGeo(cPath, 0.50, -0.011, 0, null, 26), matYellowPaint));
+      surf.receiveShadow = true; addGroundLayer(surf, -18);
+      var edgeL = new THREE.Mesh(makeRibbonGeo(cPath, 0.36, -0.022, -11.8, keepOutsideRwyEdge, 26), matYellowPaint);
+      edgeL.receiveShadow = true; addGroundLayer(edgeL, -13);
+      var edgeR = new THREE.Mesh(makeRibbonGeo(cPath, 0.36, -0.022,  11.8, keepOutsideRwyEdge, 26), matYellowPaint);
+      edgeR.receiveShadow = true; addGroundLayer(edgeR, -13);
+      var ctr = new THREE.Mesh(makeRibbonGeo(cPath, 0.50, -0.011, 0, null, 26), matYellowPaint);
+      ctr.receiveShadow = true; addGroundLayer(ctr, -11);
     });
     // Curved Gate B6 arrival yellow lead-in arc on the concrete apron joining Taxiway A -> straight stand centerline
-    scene.add(new THREE.Mesh(makeRibbonGeo(gateB6InPath, 0.48, -0.009, 0, null, 20), matYellowPaint));
+    var b6InArc = new THREE.Mesh(makeRibbonGeo(gateB6InPath, 0.48, -0.009, 0, null, 20), matYellowPaint);
+    b6InArc.receiveShadow = true; addGroundLayer(b6InArc, -11);
 
     // Mid-field auxiliary connector A2 with matching shoulders & edge lines
     var twA2Sh = new THREE.Mesh(new THREE.PlaneGeometry(30, 125), matShoulder);
     twA2Sh.rotation.x = -Math.PI / 2; twA2Sh.position.set(-70, -0.142, -62.5); twA2Sh.receiveShadow = true;
-    scene.add(twA2Sh);
+    addGroundLayer(twA2Sh, -24);
     var twA2 = new THREE.Mesh(new THREE.PlaneGeometry(24, 125), matTaxiRibbon);
     twA2.rotation.x = -Math.PI / 2; twA2.position.set(-70, -0.088, -62.5); twA2.receiveShadow = true;
-    scene.add(twA2);
+    addGroundLayer(twA2, -20);
     [-81.8, -58.2].forEach(function(ex) {
       var elA2 = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 91), matYellowPaint);
-      elA2.rotation.x = -Math.PI / 2; elA2.position.set(ex, -0.022, -67.7);
-      scene.add(elA2);
+      elA2.rotation.x = -Math.PI / 2; elA2.position.set(ex, -0.022, -67.7); elA2.receiveShadow = true;
+      addGroundLayer(elA2, -13);
     });
     var twA2Y = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 118), matYellowPaint);
-    twA2Y.rotation.x = -Math.PI / 2; twA2Y.position.set(-70, -0.015, -62.5);
-    scene.add(twA2Y);
+    twA2Y.rotation.x = -Math.PI / 2; twA2Y.position.set(-70, -0.015, -62.5); twA2Y.receiveShadow = true;
+    addGroundLayer(twA2Y, -11);
 
     // Concrete Apron / Ramp slab fronting the terminal (x: -215 to +215, z: -268 to -136)
     var apron = new THREE.Mesh(
       new THREE.PlaneGeometry(430, 134),
-      new THREE.MeshStandardMaterial({ map: makeConcreteTex(), roughness: 0.84, metalness: 0.04 })
+      new THREE.MeshStandardMaterial({ map: makeConcreteTex(), roughness: 0.85, metalness: 0.03, depthTest: false, depthWrite: false })
     );
     apron.rotation.x = -Math.PI / 2; apron.position.set(0, -0.038, -202); apron.receiveShadow = true;
-    scene.add(apron);
+    addGroundLayer(apron, -15);
 
     // Gate B6 (center x=0) + Neighboring Gates B5 (x=-92) & B7 (x=+92) markings
     [-92, 0, 92].forEach(function(gx) {
       // Straight lead-in line from Taxiway A edge into stand stop bar
       var lead = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 89), matYellowPaint);
-      lead.rotation.x = -Math.PI / 2; lead.position.set(gx, -0.008, -180);
-      scene.add(lead);
+      lead.rotation.x = -Math.PI / 2; lead.position.set(gx, -0.008, -180); lead.receiveShadow = true;
+      addGroundLayer(lead, -11);
       // Nosewheel stop bar (A320 mark sits at z = -218.1)
       var stop = new THREE.Mesh(new THREE.PlaneGeometry(4.4, 0.58), matYellowPaint);
-      stop.rotation.x = -Math.PI / 2; stop.position.set(gx, -0.006, -218.1);
-      scene.add(stop);
+      stop.rotation.x = -Math.PI / 2; stop.position.set(gx, -0.006, -218.1); stop.receiveShadow = true;
+      addGroundLayer(stop, -11);
       // Safety red apron clearance box sides
       [-23.5, 23.5].forEach(function(sx) {
         var rl = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 52), matRedPaint);
-        rl.rotation.x = -Math.PI / 2; rl.position.set(gx + sx, -0.01, -206);
-        scene.add(rl);
+        rl.rotation.x = -Math.PI / 2; rl.position.set(gx + sx, -0.01, -206); rl.receiveShadow = true;
+        addGroundLayer(rl, -13);
       });
       var backRed = new THREE.Mesh(new THREE.PlaneGeometry(47.4, 0.35), matRedPaint);
-      backRed.rotation.x = -Math.PI / 2; backRed.position.set(gx, -0.01, -232);
-      scene.add(backRed);
+      backRed.rotation.x = -Math.PI / 2; backRed.position.set(gx, -0.01, -232); backRed.receiveShadow = true;
+      addGroundLayer(backRed, -13);
     });
     // Pushback dashed guide arc out of Gate B6
     for (var pd = 4; pd < pushPath.total - 4; pd += 5.5) {
       var sp = pushPath.sampleDist(pd);
-      var mk = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 2.8), new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.72, depthWrite: false }));
+      var mk = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 2.8), matPushDash);
       mk.rotation.x = -Math.PI / 2; mk.rotation.z = sp.yaw;
       mk.position.set(sp.x, -0.011, sp.z);
-      scene.add(mk);
+      mk.receiveShadow = true;
+      addGroundLayer(mk, -14);
     }
     // Painted B6 stand label on concrete apron ahead of stop line
     var b6Pad = new THREE.Mesh(
       new THREE.PlaneGeometry(9.5, 4.2),
-      new THREE.MeshBasicMaterial({ map: makeTextBoardTex('B6 · A320', '#475569', '#fde047'), transparent: false })
+      new THREE.MeshBasicMaterial({ map: makeTextBoardTex('B6 · A320', '#475569', '#fde047'), transparent: false, depthTest: false, depthWrite: false })
     );
     b6Pad.rotation.x = -Math.PI / 2;
     b6Pad.position.set(0, -0.01, -221.8);
-    scene.add(b6Pad);
+    addGroundLayer(b6Pad, -14);
 
     // Runway hold-short painted bars & airfield signs squarely on the straight throats of A1 and A3 (z = -44)
     [-335, 252].forEach(function(hx, idx) {
       var hb = new THREE.Mesh(new THREE.PlaneGeometry(24.4, 1.4), matYellowPaint);
-      hb.rotation.x = -Math.PI / 2; hb.position.set(hx, -0.01, -44);
-      scene.add(hb);
+      hb.rotation.x = -Math.PI / 2; hb.position.set(hx, -0.01, -44); hb.receiveShadow = true;
+      addGroundLayer(hb, -11);
       var sign = makeSignPlate(idx === 0 ? '09 | A1' : 'A | A3', '#b91c1c', '#ffffff', 5.8, 2.0);
       sign.position.set(hx + (idx === 0 ? -17.2 : 17.2), 1.25, -44);
       scene.add(sign);
@@ -1910,7 +1989,7 @@
     var rBar = new THREE.Mesh(new THREE.BoxGeometry(8.8, 1.45, 0.9), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 }));
     rBar.position.y = 2.1;
     radarPivot.add(rBar);
-    var rStripe = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.5, 0.96), matRedPaint);
+    var rStripe = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.5, 0.96), new THREE.MeshStandardMaterial({ color: 0xd9383a, roughness: 0.55 }));
     rStripe.position.set(2.8, 2.1, 0);
     radarPivot.add(rStripe);
     addGlowDot(texGlowRed, -196, 58.6, -248, 4.8, 0.95);
@@ -2017,7 +2096,7 @@
     var dummy = new THREE.Object3D();
     for (var ti = 0; ti < treeCoords.length; ti++) {
       var tc = treeCoords[ti];
-      dummy.position.set(tc[0], 2.0 * tc[2], tc[1]);
+      dummy.position.set(tc[0], 2.1 * tc[2], tc[1]);
       dummy.scale.set(tc[2], tc[2], tc[2]);
       dummy.rotation.y = ti * 1.1;
       dummy.updateMatrix();
@@ -3967,8 +4046,16 @@
       camTargetSmooth.copy(desiredTgt);
       camera.position.copy(camPosSmooth);
       camera.lookAt(camTargetSmooth);
-      if (Math.abs(camera.fov - desiredFov) > 0.01) {
+      skyDome.position.copy(camPosSmooth);
+      starField.position.copy(camPosSmooth);
+      var dxp = camPosSmooth.x - st.x;
+      var dyp = camPosSmooth.y - st.y;
+      var dzp = camPosSmooth.z - st.z;
+      var camToPlane = Math.sqrt(dxp * dxp + dyp * dyp + dzp * dzp);
+      var desiredNear = (camMode === 'marshaller') ? 0.55 : clamp(camToPlane * 0.035, 0.55, 3.8);
+      if (Math.abs(camera.fov - desiredFov) > 0.01 || Math.abs(camera.near - desiredNear) > 0.08) {
         camera.fov = desiredFov;
+        camera.near = desiredNear;
         camera.updateProjectionMatrix();
       }
       return shotLabel;
@@ -4024,11 +4111,23 @@
       planeGroup.updateMatrixWorld(true);
       setLandingGear(st.gear);
 
-      // Keep crisp shadows locked tightly around the aircraft & airport apron
+      // Snap directional shadow target to light-space texel grid to prevent shadow-edge crawling
       shadowOffset.copy(skyUniforms.sunDir.value).multiplyScalar(320);
       if (shadowOffset.y < 110) shadowOffset.y = 110;
-      sunLight.target.position.set(st.x, st.y, st.z);
-      sunLight.position.set(st.x + shadowOffset.x, st.y + shadowOffset.y, st.z + shadowOffset.z);
+      shFwd.copy(shadowOffset).normalize();
+      shRight.crossVectors(shWorldUp, shFwd);
+      if (shRight.lengthSq() < 1e-6) shRight.set(1, 0, 0);
+      else shRight.normalize();
+      shUp.crossVectors(shFwd, shRight).normalize();
+      var sx = Math.round((st.x * shRight.x + st.y * shRight.y + st.z * shRight.z) / shTexelWorld) * shTexelWorld;
+      var sy = Math.round((st.x * shUp.x + st.y * shUp.y + st.z * shUp.z) / shTexelWorld) * shTexelWorld;
+      var sz = Math.round((st.x * shFwd.x + st.y * shFwd.y + st.z * shFwd.z) / shTexelWorld) * shTexelWorld;
+      sunLight.target.position.set(
+        shRight.x * sx + shUp.x * sy + shFwd.x * sz,
+        shRight.y * sx + shUp.y * sy + shFwd.y * sz,
+        shRight.z * sx + shUp.z * sy + shFwd.z * sz
+      );
+      sunLight.position.copy(sunLight.target.position).add(shadowOffset);
 
       // Jetway, pushback tug, and dual articulated ground marshallers
       setJetwayExt(st.jetway);
@@ -4174,3 +4273,4 @@
 </script>
 </body>
 </html>
+目前顯示的是「index.html」。
